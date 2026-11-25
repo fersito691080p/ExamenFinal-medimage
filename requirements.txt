@@ -1,0 +1,25 @@
+fastapi>=0.111.0
+uvicorn[standard]>=0.29.0
+python-dotenv>=1.0.1
+
+# LangChain / LangGraph
+langchain>=0.2.14
+langchain-core>=0.2.33
+langchain-community>=0.2.12
+langchain-openai>=0.1.20
+langchain-google-genai>=1.0.8
+langgraph>=0.2.14
+
+# Vector store
+faiss-cpu>=1.8.0
+
+# HTTP (para la API de feriados)
+requests>=2.31.0
+
+# Observabilidad (IE1, IE2)
+psutil>=5.9.0
+
+# Dashboard (IE4)
+streamlit>=1.35.0
+plotly>=5.22.0
+pandas>=2.2.0

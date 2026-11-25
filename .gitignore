@@ -1,0 +1,10 @@
+venv/
+__pycache__/
+*.pyc
+.env
+faiss_index/
+logs/
+medimage.db
+metrics.db
+*.db
+.claude/
