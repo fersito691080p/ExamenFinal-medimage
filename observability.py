@@ -98,6 +98,20 @@ def init_metrics_db() -> None:
     """)
 
     c.execute("""
+        CREATE TABLE IF NOT EXISTS precision_metrics (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp       TEXT NOT NULL,
+            session_id      TEXT,
+            user_message    TEXT,
+            expected_tools  TEXT,
+            actual_tools    TEXT,
+            precision_score REAL,
+            had_faq_hit     INTEGER,
+            response_length INTEGER
+        )
+    """)
+
+    c.execute("""
         CREATE TABLE IF NOT EXISTS system_snapshots (
             id              INTEGER PRIMARY KEY AUTOINCREMENT,
             timestamp       TEXT NOT NULL,
@@ -307,6 +321,63 @@ def measure_resources():
     result["latency_ms"] = elapsed
 
 
+def record_precision_metric(
+    session_id: str,
+    user_message: str,
+    tools_used: list[str],
+    response_length: int,
+    had_faq_hit: bool = False,
+) -> None:
+    """IE9: Registra una metrica de precision basada en si el agente uso
+    herramientas relevantes para el tipo de consulta del usuario."""
+    conn = _get_metrics_conn()
+
+    # Heuristica de precision: evalua si las herramientas usadas son coherentes
+    msg_lower = user_message.lower()
+    expected_tools = set()
+
+    if any(w in msg_lower for w in ["horario", "disponible", "hora", "agenda"]):
+        expected_tools.add("consultar_horarios_disponibles")
+    if any(w in msg_lower for w in ["agendar", "reservar", "pedir cita", "quiero una cita"]):
+        expected_tools.add("agendar_cita")
+    if any(w in msg_lower for w in ["cancelar", "anular"]):
+        expected_tools.add("cancelar_cita")
+    if any(w in msg_lower for w in ["mi cita", "mis citas", "tengo cita", "consultar cita"]):
+        expected_tools.add("consultar_cita")
+    if any(w in msg_lower for w in ["preparacion", "requisito", "contraste", "resonancia", "tac", "examen"]):
+        expected_tools.add("buscar_faq_resonancia")
+    if any(w in msg_lower for w in ["feriado", "festivo"]):
+        expected_tools.add("verificar_feriados_chile")
+    if any(w in msg_lower for w in ["comprobante", "resumen", "boleta"]):
+        expected_tools.add("generar_comprobante_cita")
+
+    tools_set = set(tools_used)
+    if expected_tools:
+        overlap = len(expected_tools & tools_set)
+        precision_score = overlap / len(expected_tools)
+    else:
+        precision_score = 1.0 if response_length > 20 else 0.5
+
+    conn.execute(
+        """INSERT INTO precision_metrics
+           (timestamp, session_id, user_message, expected_tools, actual_tools,
+            precision_score, had_faq_hit, response_length)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            datetime.now().isoformat(),
+            session_id,
+            user_message,
+            json.dumps(list(expected_tools)),
+            json.dumps(tools_used),
+            precision_score,
+            1 if had_faq_hit else 0,
+            response_length,
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+
 def get_metrics_summary() -> dict:
     conn = _get_metrics_conn()
     c = conn.cursor()
@@ -339,6 +410,17 @@ def get_metrics_summary() -> dict:
         for name, cnt, avg in c.fetchall()
     }
 
+    # IE9: Metricas de precision
+    try:
+        c.execute("SELECT COUNT(*), AVG(precision_score) FROM precision_metrics")
+        row = c.fetchone()
+        precision_stats = {
+            "total_evaluated": row[0],
+            "avg_precision": round(row[1] or 0, 3),
+        }
+    except Exception:
+        precision_stats = {"total_evaluated": 0, "avg_precision": 0}
+
     conn.close()
 
-    return {"agent": agent_stats, "tools": tool_stats}
+    return {"agent": agent_stats, "tools": tool_stats, "precision": precision_stats}

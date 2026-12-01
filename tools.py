@@ -1,17 +1,23 @@
 """
-tools.py — Las 6 herramientas @tool del agente MedImage.
+tools.py — Las 7 herramientas @tool del agente MedImage.
 
-IE1: 6 herramientas LangChain Core con tipado y docstring completo.
+IE5: Herramientas de consulta, escritura y razonamiento.
+  - Consulta: consultar_horarios, consultar_cita, buscar_faq, verificar_feriados
+  - Escritura: agendar_cita, cancelar_cita, generar_comprobante_cita
+  - Razonamiento: el agente ReAct decide que herramientas usar y en que orden
 IE4: buscar_faq_resonancia usa RAG (FAISS) con metadato `fuente` para trazabilidad.
 """
 
 import sqlite3
 import requests
+import logging
 from datetime import datetime, timedelta
 from langchain_core.tools import tool
 
 from database import get_conn
 from rag import get_retriever
+
+logger = logging.getLogger("medimage.tools")
 
 # ---------------------------------------------------------------------------
 # Datos del centro
@@ -256,3 +262,76 @@ def verificar_feriados_chile(fecha: str) -> str:
             "No se pudo verificar feriados (API no disponible en este momento). "
             "Proceda con precaucion y confirme el feriado directamente."
         )
+
+
+# ---------------------------------------------------------------------------
+# Herramienta 7 — Generar comprobante de cita (IE5: herramienta de escritura)
+# ---------------------------------------------------------------------------
+@tool
+def generar_comprobante_cita(rut: str) -> str:
+    """Genera un comprobante en texto con el resumen de las citas activas de un paciente.
+
+    Esta herramienta de escritura crea un documento estructurado que el paciente
+    puede guardar como referencia. Incluye datos de la cita, instrucciones de
+    preparacion y politicas de cancelacion.
+
+    Args:
+        rut: RUT del paciente (ej. '12.345.678-9').
+
+    Returns:
+        Comprobante formateado con todas las citas activas y sus instrucciones.
+    """
+    conn = get_conn()
+    c = conn.cursor()
+    c.execute(
+        "SELECT nombre, fecha, hora, tipo_examen FROM citas WHERE rut = ? ORDER BY fecha, hora",
+        (rut,),
+    )
+    citas = c.fetchall()
+    conn.close()
+
+    if not citas:
+        return f"No se encontraron citas activas para el RUT {rut}. No se puede generar comprobante."
+
+    nombre = citas[0][0]
+    lineas = [
+        "=" * 50,
+        "   COMPROBANTE DE CITA — CENTRO MEDIMAGE",
+        "   Av. Colon 2383, Valparaiso | (32) 2456 789",
+        "=" * 50,
+        f"  Paciente: {nombre}",
+        f"  RUT: {rut}",
+        f"  Fecha de emision: {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+        "-" * 50,
+    ]
+
+    for i, (_, fecha, hora, tipo) in enumerate(citas, 1):
+        lineas.append(f"\n  CITA #{i}")
+        lineas.append(f"  Examen  : {tipo.upper()}")
+        lineas.append(f"  Fecha   : {fecha}")
+        lineas.append(f"  Hora    : {hora} hrs (duracion: 60 min)")
+
+        if "tac" in tipo.lower() and "contraste" in tipo.lower():
+            lineas.append("  PREPARACION:")
+            lineas.append("    - Ayuno de 4 horas previo al examen")
+            lineas.append("    - Traer creatinina serica reciente (< 3 meses)")
+            lineas.append("    - Traer orden medica vigente")
+        elif "resonancia" in tipo.lower():
+            lineas.append("  PREPARACION:")
+            lineas.append("    - Informar sobre implantes metalicos o marcapasos")
+            lineas.append("    - Traer orden medica vigente")
+        else:
+            lineas.append("  PREPARACION:")
+            lineas.append("    - Traer orden medica vigente")
+
+    lineas.extend([
+        "\n" + "-" * 50,
+        "  POLITICAS:",
+        "  - Cancelacion gratuita hasta 24h antes del examen",
+        "  - Presentarse 15 minutos antes de la hora agendada",
+        "  - Resultados disponibles en 24-48 horas habiles",
+        "=" * 50,
+    ])
+
+    logger.info("Comprobante generado | rut=%s | citas=%d", rut[:4] + "***", len(citas))
+    return "\n".join(lineas)

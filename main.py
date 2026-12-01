@@ -181,6 +181,7 @@ async def chat(request: ChatRequest):
     from observability import (
         record_agent_metric,
         record_consistency_check,
+        record_precision_metric,
         measure_resources,
     )
 
@@ -190,7 +191,7 @@ async def chat(request: ChatRequest):
         guardar_mensaje(request.session_id, "user", request.message)
 
         with measure_resources() as resources:
-            response = get_agent_response(request.message, request.session_id)
+            response, tools_used = get_agent_response(request.message, request.session_id)
 
         latency_ms = (time.perf_counter() - start) * 1000
 
@@ -214,6 +215,15 @@ async def chat(request: ChatRequest):
             query=request.message,
             response_hash=response_hash,
             response_length=len(response),
+        )
+
+        # IE9: Metrica de precision
+        record_precision_metric(
+            session_id=request.session_id,
+            user_message=request.message,
+            tools_used=tools_used,
+            response_length=len(response),
+            had_faq_hit="FAQ" in response or "faq" in response.lower(),
         )
 
         logger.info(
@@ -272,7 +282,7 @@ async def metrics_export():
 
     data = {}
     for table in ["request_metrics", "agent_metrics", "tool_metrics",
-                   "consistency_metrics", "system_snapshots"]:
+                   "consistency_metrics", "precision_metrics", "system_snapshots"]:
         try:
             rows = conn.execute(f"SELECT * FROM {table} ORDER BY id DESC LIMIT 500").fetchall()
             data[table] = [dict(r) for r in rows]

@@ -1,5 +1,8 @@
 """
-rag.py — Indice FAISS con el FAQ interno del Centro MedImage.
+rag.py — Pipeline RAG con FAISS para el Centro MedImage.
+
+IE2: Combina fuentes de datos internas (FAQ del centro) y externas
+     (normativas de salud, guias clinicas) para enriquecer las respuestas.
 Usa Google Gemini Embeddings. El indice se construye una sola vez y se persiste en disco.
 """
 
@@ -9,8 +12,10 @@ from langchain_community.vectorstores import FAISS
 from langchain_core.documents import Document
 
 # ---------------------------------------------------------------------------
-# FAQ interno — documentos fuente
+# Documentos fuente — Combinacion de fuentes internas y externas (IE2)
 # ---------------------------------------------------------------------------
+
+# Fuente INTERNA: FAQ del Centro MedImage
 FAQ_DOCS: list[Document] = [
     Document(
         page_content=(
@@ -110,6 +115,68 @@ FAQ_DOCS: list[Document] = [
     ),
 ]
 
+# Fuente EXTERNA: Normativas de salud chilenas y guias clinicas
+EXTERNAL_DOCS: list[Document] = [
+    Document(
+        page_content=(
+            "Segun la Ley 20.584 (Derechos y Deberes de los Pacientes), "
+            "toda persona tiene derecho a recibir informacion comprensible sobre "
+            "su estado de salud, tratamiento propuesto, riesgos y alternativas. "
+            "El consentimiento informado es obligatorio antes de cualquier procedimiento."
+        ),
+        metadata={"fuente": "normativa_salud_chile"},
+    ),
+    Document(
+        page_content=(
+            "La Ley 19.628 sobre Proteccion de la Vida Privada establece que los datos "
+            "de salud son datos sensibles. Su tratamiento requiere consentimiento expreso "
+            "del titular y solo pueden ser utilizados para los fines autorizados. "
+            "El responsable del banco de datos debe adoptar medidas de seguridad adecuadas."
+        ),
+        metadata={"fuente": "normativa_salud_chile"},
+    ),
+    Document(
+        page_content=(
+            "Guia clinica de resonancia magnetica: Contraindicaciones absolutas incluyen "
+            "marcapasos cardiacos no compatibles con RM, implantes cocleares, clips de "
+            "aneurisma cerebral ferromagneticos y fragmentos metalicos intraoculares. "
+            "Contraindicaciones relativas: protesis articulares, stents recientes (< 6 semanas), "
+            "y embarazo en primer trimestre."
+        ),
+        metadata={"fuente": "guia_clinica_imagenologia"},
+    ),
+    Document(
+        page_content=(
+            "Guia clinica de TAC con contraste yodado: Factores de riesgo para nefropatia "
+            "por contraste incluyen insuficiencia renal previa (TFG < 60 ml/min), diabetes, "
+            "deshidratacion y uso de metformina. Se recomienda hidratacion previa y medicion "
+            "de creatinina serica. En pacientes con alergia al yodo, se requiere premedicacion "
+            "con corticoides 12 horas antes."
+        ),
+        metadata={"fuente": "guia_clinica_imagenologia"},
+    ),
+    Document(
+        page_content=(
+            "Protocolo de proteccion radiologica: El principio ALARA (As Low As Reasonably "
+            "Achievable) debe aplicarse en todo examen con radiacion ionizante. "
+            "La dosis efectiva de un TAC de torax es aproximadamente 7 mSv, mientras que "
+            "una resonancia magnetica no utiliza radiacion ionizante."
+        ),
+        metadata={"fuente": "guia_clinica_imagenologia"},
+    ),
+    Document(
+        page_content=(
+            "Segun la normativa del Ministerio de Salud de Chile, todo centro de imagenes "
+            "debe contar con un medico radiologo responsable, equipamiento con mantencion "
+            "preventiva vigente, y sistema de registro y trazabilidad de examenes realizados. "
+            "Los resultados deben entregarse en un plazo maximo de 48 horas habiles."
+        ),
+        metadata={"fuente": "normativa_salud_chile"},
+    ),
+]
+
+ALL_DOCS = FAQ_DOCS + EXTERNAL_DOCS
+
 INDEX_PATH = "faiss_index"
 _retriever = None
 
@@ -128,7 +195,7 @@ def get_retriever():
         )
     else:
         print("[RAG] Construyendo indice FAISS por primera vez...")
-        store = FAISS.from_documents(FAQ_DOCS, embeddings)
+        store = FAISS.from_documents(ALL_DOCS, embeddings)
         store.save_local(INDEX_PATH)
         print(f"[RAG] Indice guardado en '{INDEX_PATH}/'")
 

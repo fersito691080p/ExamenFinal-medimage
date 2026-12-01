@@ -49,6 +49,7 @@ agent_df = load_table("agent_metrics")
 tool_df = load_table("tool_metrics")
 request_df = load_table("request_metrics")
 consistency_df = load_table("consistency_metrics")
+precision_df = load_table("precision_metrics")
 system_df = load_table("system_snapshots")
 
 # ---------------------------------------------------------------------------
@@ -159,6 +160,45 @@ if not agent_df.empty and "error_type" in agent_df.columns:
                      color_discrete_sequence=px.colors.qualitative.Set2)
         fig.update_layout(height=300, margin=dict(t=20, b=20), showlegend=False)
         st.plotly_chart(fig, use_container_width=True)
+
+# ---------------------------------------------------------------------------
+# IE9: Metricas de precision
+# ---------------------------------------------------------------------------
+st.header("🎯 IE9 — Precision del Agente")
+
+col_p1, col_p2 = st.columns(2)
+
+with col_p1:
+    st.subheader("Score de precision por consulta")
+    if not precision_df.empty and "precision_score" in precision_df.columns:
+        fig = px.line(
+            precision_df.sort_values("timestamp"),
+            x="timestamp",
+            y="precision_score",
+            markers=True,
+            labels={"timestamp": "Tiempo", "precision_score": "Precision (0-1)"},
+            color_discrete_sequence=["#2ECC71"],
+        )
+        avg_prec = precision_df["precision_score"].mean()
+        fig.add_hline(y=avg_prec, line_dash="dash", line_color="orange",
+                      annotation_text=f"Promedio: {avg_prec:.2f}")
+        fig.update_layout(height=350, margin=dict(t=20, b=20), yaxis_range=[0, 1.1])
+        st.plotly_chart(fig, use_container_width=True)
+    else:
+        st.info("Sin datos de precision aun.")
+
+with col_p2:
+    st.subheader("Distribucion de precision")
+    if not precision_df.empty and "precision_score" in precision_df.columns:
+        fig = px.histogram(
+            precision_df, x="precision_score", nbins=10,
+            labels={"precision_score": "Score de Precision"},
+            color_discrete_sequence=["#2ECC71"],
+        )
+        fig.update_layout(height=350, margin=dict(t=20, b=20))
+        st.plotly_chart(fig, use_container_width=True)
+    else:
+        st.info("Sin datos de precision aun.")
 
 st.divider()
 
